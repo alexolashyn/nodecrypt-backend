@@ -1,10 +1,10 @@
 # NodeCrypt Backend
 
-NodeCrypt is an end-to-end encrypted file storage dApp: files are encrypted in the browser, registered on-chain, and stored on IPFS. This NestJS backend never sees plaintext or keys — it authenticates wallets with SIWE, checks that uploaded bytes match their on-chain record, and pins them to Filebase, Pinata and Octopin.
+NodeCrypt — децентралізований застосунок для зберігання файлів із наскрізним шифруванням: файли шифруються в браузері, реєструються в блокчейні й зберігаються в IPFS. Цей бекенд на NestJS ніколи не бачить відкритого вмісту файлів чи ключів: він автентифікує гаманці через SIWE, перевіряє, що завантажені байти відповідають запису в блокчейні, і закріплює їх у Filebase, Pinata та Octopin.
 
-## Setup and run
+## Встановлення і запуск
 
-Requirements: Node.js 22.12+, Redis 6.2+ (local or Redis Cloud), an RPC endpoint, the `FileRegistry` and `StorageTier` contracts from `nodecrypt-dapp`, and Filebase, Pinata and Octopin credentials.
+Вимоги: Node.js 22.12+, Redis 6.2+ (локальний або Redis Cloud), RPC-вузол, контракти `FileRegistry` і `StorageTier` з `nodecrypt-dapp`, а також облікові дані Filebase, Pinata та Octopin.
 
 ```bash
 npm ci
@@ -13,38 +13,38 @@ npm run start:dev       # development, with reload
 npm run build && npm run start:prod
 ```
 
-Every variable is validated at startup by [src/config/env.validation.ts](src/config/env.validation.ts), and the server also refuses to start if the RPC is on the wrong chain or a contract is missing. For local experiments without pinning accounts, set `PINNING_MODE=stub`.
+Усі змінні середовища перевіряються під час запуску в [src/config/env.validation.ts](src/config/env.validation.ts). Сервер також не запуститься, якщо RPC-вузол належить до іншої мережі або контракт не знайдено. Для локальних експериментів без облікових записів пінінг-сервісів встановіть `PINNING_MODE=stub`.
 
-## About the project
+## Про проєкт
 
-**Upload flow.** The client encrypts the file, computes its CID and calls `addFile` on-chain, then sends the bytes to `POST /files/:fileId`. The backend reads the record, streams the body to disk, recomputes the CID and pins only if it matches. Size, CID and ownership always come from the chain, never from the request.
+**Процес завантаження.** Клієнт шифрує файл, обчислює його CID і викликає `addFile` у контракті, а потім надсилає байти на `POST /files/:fileId`. Бекенд зчитує запис із блокчейну, потоково записує тіло запиту на диск, повторно обчислює CID і закріплює файл лише за збігу. Розмір, CID і власник завжди беруться з блокчейну, а не із запиту.
 
-**Pinning.** An upload succeeds once `PIN_QUORUM` providers (2 of 3 by default) hold the file. Filebase and Pinata receive the bytes; Octopin pins by CID through the IPFS Pinning Service API and is finished by a background worker with retries. Identical content is stored once and released only when the last record using it is removed on-chain.
+**Пінінг.** Завантаження вважається успішним, коли файл зберігають `PIN_QUORUM` провайдерів (за замовчуванням 2 з 3). Filebase і Pinata отримують байти напряму; Octopin закріплює файл за CID через IPFS Pinning Service API, а завершує цей процес фоновий обробник із повторними спробами. Однаковий вміст зберігається один раз і звільняється лише тоді, коли з блокчейну видалено останній запис, що на нього посилається.
 
 **API.**
 
-| Route | Purpose |
+| Маршрут | Призначення |
 |---|---|
-| `GET /auth/nonce`, `POST /auth/verify` | SIWE login; returns an access token and sets a refresh cookie |
-| `POST /auth/refresh`, `POST /auth/logout` | Rotate or revoke the session |
-| `POST /files/:fileId` | Upload the encrypted container (raw body) |
-| `GET /files/:fileId` | Pin status on each provider |
-| `DELETE /files/:fileId` | Release the pin after `removeFile` on-chain |
-| `GET /health` | `200` while Redis answers |
+| `GET /auth/nonce`, `POST /auth/verify` | Вхід через SIWE; повертає access-токен і встановлює refresh-cookie |
+| `POST /auth/refresh`, `POST /auth/logout` | Оновлення або завершення сесії |
+| `POST /files/:fileId` | Завантаження зашифрованого контейнера (raw body) |
+| `GET /files/:fileId` | Статус пінінгу в кожного провайдера |
+| `DELETE /files/:fileId` | Звільнення піну після `removeFile` у контракті |
+| `GET /health` | `200`, поки Redis відповідає |
 
-Every response uses one envelope: `{ success, statusCode, path, timestamp, data | message }`. All routes except auth and health require `Authorization: Bearer <token>`.
+Усі відповіді мають єдиний формат: `{ success, statusCode, path, timestamp, data | message }`. Усі маршрути, крім автентифікації та health, вимагають заголовок `Authorization: Bearer <token>`.
 
-**Security.** Single-use nonces, short-lived JWTs with rotating `HttpOnly` refresh cookies, a global auth guard, a per-IP rate limit, concurrent upload slots, byte-exact size checks and timeouts. Internal errors never reach the client.
+**Безпека.** Одноразові nonce, короткочасні JWT із refresh-cookie `HttpOnly`, що оновлюються під час кожного використання, глобальний guard автентифікації, обмеження частоти запитів за IP, обмеження кількості одночасних завантажень, точна перевірка розміру в байтах і тайм-аути. Внутрішні помилки ніколи не передаються клієнту.
 
-**Test mode** (off by default, refused in production): `PINNING_MODE=stub`, `TEST_FAULTS=fail_pinata,fail_filebase,fail_octopin,wrong_cid`, and `UPLOAD_TIMING_LOG` / `REDIS_TIMING_LOG` for per-stage JSON timings.
+**Тестовий режим** (вимкнений за замовчуванням і заборонений у production): `PINNING_MODE=stub`, `TEST_FAULTS=fail_pinata,fail_filebase,fail_octopin,wrong_cid`, а також `UPLOAD_TIMING_LOG` / `REDIS_TIMING_LOG` для виведення тривалості кожного етапу у форматі JSON.
 
-## Tests
+## Тести
 
-| Command | Covers | Needs |
+| Команда | Що перевіряє | Що потрібно |
 |---|---|---|
-| `npm test` | Unit tests, everything mocked | — |
-| `npm run test:redis` | Lua scripts, locks, rate limit, upload slots and pin state on a real Redis | `redis-server` |
-| `npm run test:e2e` | The whole app over HTTP: login, upload, dedup, removal, rate limit, test mode | `redis-server` |
-| `npm run test:cid` | CID reference vectors the frontend must reproduce | — |
+| `npm test` | Модульні тести, усі залежності замінено заглушками | — |
+| `npm run test:redis` | Lua-скрипти, блокування, обмеження частоти, слоти завантаження і стан пінів на реальному Redis | `redis-server` |
+| `npm run test:e2e` | Увесь застосунок через HTTP: вхід, завантаження, дедуплікація, видалення, обмеження частоти, тестовий режим | `redis-server` |
+| `npm run test:cid` | Еталонні значення CID, які має відтворювати фронтенд | — |
 
-The Redis and e2e suites start their own `redis-server` on a random local port (`brew install redis`) and never read `.env` or touch a remote Redis; e2e fakes the chain and the pinning providers.
+Набори тестів Redis і e2e запускають власний `redis-server` на випадковому локальному порту (`brew install redis`), не читають `.env` і не звертаються до віддаленого Redis; у e2e-тестах блокчейн і пінінг-сервіси імітуються.
